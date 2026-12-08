@@ -1,0 +1,6 @@
+{
+  "name": "Velmora — Modern Retail Marketplace",
+  "description": "A complete interactive e-commerce marketplace demo featuring 32 curated products, live search, multi-facet filtering, persistent cart and wishlist, multi-step demo checkout, user account, and live admin inventory console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
