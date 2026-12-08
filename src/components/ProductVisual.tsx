@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
 import { ProductVisualKey } from '../types/marketplace';
+import { sanitizeSafeImageUrl } from '../utils/security';
 
 interface ProductVisualProps {
   image?: string;
@@ -12,8 +13,8 @@ interface ProductVisualProps {
 }
 
 /**
- * Renders each product's real-world photograph with automatic backoff retry
- * for external CDN requests and a clean typographic fallback if offline.
+ * Renders each product's real-world photograph with URL protocol validation,
+ * automatic backoff retry for external CDN requests, and a clean fallback.
  */
 export const ProductVisual: React.FC<ProductVisualProps> = ({
   image,
@@ -21,13 +22,14 @@ export const ProductVisual: React.FC<ProductVisualProps> = ({
   viewAngle = 'studio',
   className = '',
 }) => {
+  const safeImage = sanitizeSafeImageUrl(image);
   const [retryCount, setRetryCount] = useState(0);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setRetryCount(0);
     setImgFailed(false);
-  }, [image]);
+  }, [safeImage]);
 
   const handleImgError = () => {
     if (retryCount < 2) {
@@ -40,7 +42,7 @@ export const ProductVisual: React.FC<ProductVisualProps> = ({
     }
   };
 
-  if (image && !imgFailed) {
+  if (safeImage && !imgFailed) {
     const angleClasses =
       viewAngle === 'detail'
         ? 'scale-125 object-center'
@@ -49,14 +51,14 @@ export const ProductVisual: React.FC<ProductVisualProps> = ({
         : 'object-center group-hover:scale-[1.04]';
 
     const imgSrc =
-      retryCount > 0 && image.startsWith('http')
-        ? `${image}${image.includes('?') ? '&' : '?'}r=${retryCount}`
-        : image;
+      retryCount > 0 && safeImage.startsWith('https://')
+        ? `${safeImage}${safeImage.includes('?') ? '&' : '?'}r=${retryCount}`
+        : safeImage;
 
     return (
       <div className={`relative w-full h-full overflow-hidden bg-slate-100 ${className}`}>
         <img
-          key={`${image}-${retryCount}`}
+          key={`${safeImage}-${retryCount}`}
           src={imgSrc}
           alt={name}
           loading="lazy"

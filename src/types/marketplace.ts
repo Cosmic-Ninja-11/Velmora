@@ -80,8 +80,31 @@ export interface Product {
   isBestSeller?: boolean;
   isDeal?: boolean;
   isNewArrival?: boolean;
+  sellerId?: string;
+  sellerName?: string;
+  sellerCity?: string;
+  sellerVerified?: boolean;
   specs: ProductSpec[];
   createdAt: string;
+}
+
+export interface LocalSeller {
+  id: string;
+  ownerUserId: string;
+  ownerName: string;
+  shopName: string;
+  category: CategoryName;
+  city: string;
+  state: string;
+  pinCode: string;
+  description: string;
+  licenseType: 'GSTIN' | 'Udyam MSME' | 'Artisan Craft ID';
+  licenseCode: string;
+  verified: boolean;
+  status: 'Verified' | 'Pending Review' | 'Suspended';
+  verificationBadgeId: string;
+  joinedAt: string;
+  rating: number;
 }
 
 export interface CartItem {
@@ -101,11 +124,38 @@ export interface Address {
   isDefault: boolean;
 }
 
+export type AuthProvider = 'google' | 'email' | 'demo';
+
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  authProvider: AuthProvider;
+  verified: boolean;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  verificationBadgeId: string;
+  joinedAt: string;
+  ordersCount: number;
+  totalSpent: number;
+}
+
 export interface UserProfile {
+  id: string;
   name: string;
   email: string;
   phone: string;
   memberSince: string;
+  authProvider: AuthProvider;
+  isSignedIn: boolean;
+  verified: boolean;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  verificationBadgeId: string;
+  verifiedAt: string;
+  sellerId?: string;
   addresses: Address[];
 }
 
@@ -118,6 +168,15 @@ export type OrderStatus =
   | 'Cancelled';
 
 export type PaymentMethod = 'UPI' | 'Card' | 'COD';
+
+export interface TrackingEvent {
+  status: OrderStatus;
+  title: string;
+  location: string;
+  timestamp: string;
+  detail: string;
+  completed: boolean;
+}
 
 export interface OrderItemSnapshot {
   productId: string;
@@ -138,6 +197,7 @@ export interface DemoOrder {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
+  customerVerified?: boolean;
   shippingAddress: {
     street: string;
     city: string;
@@ -155,6 +215,11 @@ export interface DemoOrder {
   totalAmount: number;
   status: OrderStatus;
   estimatedDelivery: string;
+  trackingNumber?: string;
+  courierName?: string;
+  currentHub?: string;
+  deliveryPinOtp?: string;
+  trackingHistory?: TrackingEvent[];
 }
 
 export interface CouponDefinition {
@@ -174,6 +239,8 @@ export type AppView =
   | 'wishlist'
   | 'checkout'
   | 'order-success'
+  | 'track-order'
+  | 'sell'
   | 'account'
   | 'admin'
   | 'compare';

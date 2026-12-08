@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
   CheckCircle2,
   CreditCard,
   Lock,
@@ -13,6 +14,7 @@ import { DEMO_COUPONS, formatINR } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { PaymentMethod } from '../types/marketplace';
 import { ProductVisual } from './ProductVisual';
+import { GoogleLogoSvg } from './GoogleAuthModal';
 
 export const CheckoutPage: React.FC = () => {
   const {
@@ -20,6 +22,7 @@ export const CheckoutPage: React.FC = () => {
     buyNowItem,
     products,
     userProfile,
+    setIsAuthModalOpen,
     appliedCoupon,
     applyCoupon,
     removeCoupon,
@@ -36,6 +39,12 @@ export const CheckoutPage: React.FC = () => {
   const [customerName, setCustomerName] = useState(userProfile.name);
   const [customerEmail, setCustomerEmail] = useState(userProfile.email);
   const [customerPhone, setCustomerPhone] = useState(userProfile.phone);
+
+  useEffect(() => {
+    setCustomerName(userProfile.name);
+    setCustomerEmail(userProfile.email);
+    setCustomerPhone(userProfile.phone);
+  }, [userProfile.email, userProfile.name, userProfile.phone]);
 
   const [street, setStreet] = useState(defaultAddr?.street || '');
   const [city, setCity] = useState(defaultAddr?.city || '');
@@ -181,9 +190,35 @@ export const CheckoutPage: React.FC = () => {
               onSubmit={handleStep1Next}
               className="p-6 rounded-xl border border-slate-200 bg-white space-y-4"
             >
-              <h2 className="font-display text-lg font-bold text-slate-900">
-                Customer Information
-              </h2>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    Customer Information
+                  </h2>
+                  {userProfile.verified && userProfile.isSignedIn ? (
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 mt-0.5">
+                      <BadgeCheck className="w-4 h-4" />
+                      <span>
+                        Verified Google Account · {userProfile.verificationBadgeId}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Verify instantly with Google Sign-In for express delivery protection
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 self-start sm:self-auto"
+                >
+                  <GoogleLogoSvg className="w-3.5 h-3.5" />
+                  <span>
+                    {userProfile.isSignedIn ? 'Switch Google Account' : 'Verify with Google'}
+                  </span>
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="chk-name" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -564,7 +599,7 @@ export const CheckoutPage: React.FC = () => {
 
 /* ==================== ORDER SUCCESS PAGE ==================== */
 export const OrderSuccessPage: React.FC = () => {
-  const { orders, lastOrderId, navigateTo } = useStore();
+  const { orders, lastOrderId, openOrderTracking, navigateTo } = useStore();
   const order = orders.find((o) => o.id === lastOrderId) || orders[0];
 
   if (!order) {
@@ -590,26 +625,34 @@ export const OrderSuccessPage: React.FC = () => {
           </div>
           <div>
             <div className="font-mono text-xs text-emerald-700 font-semibold">
-              DEMO ORDER CONFIRMED · {order.id}
+              VERIFIED ORDER CONFIRMED · {order.id}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
               Thank you, {order.customerName}
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Your simulated order has been saved to browser history. Estimated delivery by{' '}
+              Your order is queued for dispatch. Estimated delivery by{' '}
               <strong className="text-slate-900">{order.estimatedDelivery}</strong>.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           <div>
             <div className="text-slate-500">Order Reference</div>
             <div className="font-mono font-bold text-slate-900 mt-0.5">{order.id}</div>
           </div>
           <div>
-            <div className="text-slate-500">Payment Method</div>
-            <div className="font-semibold text-slate-900 mt-0.5">{order.paymentMethod} (Demo)</div>
+            <div className="text-slate-500">Tracking Number</div>
+            <div className="font-mono font-bold text-purple-700 mt-0.5">
+              {order.trackingNumber || `TRK-${order.id}`}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500">Handover PIN</div>
+            <div className="font-mono font-bold text-slate-900 mt-0.5">
+              {order.deliveryPinOtp || '4829'}
+            </div>
           </div>
           <div>
             <div className="text-slate-500">Delivering To</div>
@@ -649,6 +692,14 @@ export const OrderSuccessPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => openOrderTracking(order.id)}
+            className="px-5 py-2.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-sm font-semibold inline-flex items-center gap-2"
+          >
+            <Truck className="w-4 h-4" />
+            <span>Track Order Live</span>
+          </button>
           <button
             type="button"
             onClick={() => navigateTo('account')}

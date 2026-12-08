@@ -2,32 +2,46 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import {
   DEFAULT_CATEGORIES,
   DEMO_COUPONS,
+  INITIAL_CUSTOMERS,
   INITIAL_ORDERS,
   INITIAL_PRODUCTS,
   INITIAL_REVIEWS,
+  INITIAL_SELLERS,
   INITIAL_USER_PROFILE,
 } from '../data/products';
 import {
   Address,
   AppView,
   CartItem,
+  CustomerRecord,
   DemoOrder,
+  LocalSeller,
   OrderStatus,
   PaymentMethod,
   Product,
   ProductReview,
+  ProductVisualKey,
   ToastMessage,
   UserProfile,
 } from '../types/marketplace';
+import {
+  apiRequest,
+  getMemoryAdminToken,
+  getMemoryUserToken,
+  setMemoryAdminToken,
+  setMemoryUserToken,
+} from '../utils/api';
+import { sanitizeInputText, sanitizeSafeImageUrl } from '../utils/security';
 
 const STORAGE_KEYS = {
-  PRODUCTS: 'velmora_products_v3',
+  PRODUCTS: 'velmora_products_v5',
   CATEGORIES: 'velmora_categories_v2',
   CART: 'velmora_cart_v2',
   WISHLIST: 'velmora_wishlist_v2',
-  ORDERS: 'velmora_orders_v2',
-  USER: 'velmora_user_v2',
-  REVIEWS: 'velmora_reviews_v2',
+  ORDERS: 'velmora_orders_v4',
+  USER: 'velmora_user_v4',
+  CUSTOMERS: 'velmora_customers_v1',
+  REVIEWS: 'velmora_reviews_v3',
   RECENT_VIEWS: 'velmora_recent_views_v2',
   RECENT_SEARCHES: 'velmora_recent_searches_v2',
   PIN_CODE: 'velmora_pincode_v2',
@@ -55,6 +69,13 @@ export interface CartTotals {
   totalSavings: number;
 }
 
+export interface AdminSessionInfo {
+  email: string;
+  name: string;
+  role: string;
+  signedInAt: string;
+}
+
 interface CatalogFilterPreset {
   category?: string;
   search?: string;
@@ -62,19 +83,34 @@ interface CatalogFilterPreset {
   sortBy?: 'popular' | 'price-asc' | 'price-desc' | 'newest' | 'rating' | 'discount';
 }
 
+interface AuthActionResult {
+  ok: boolean;
+  error?: string;
+  previewCode?: string;
+  maskedTarget?: string;
+}
+
 interface StoreContextValue {
   // Navigation
   currentView: AppView;
   selectedProductId: string | null;
   lastOrderId: string | null;
-  navigateTo: (view: AppView, options?: { productId?: string; filter?: CatalogFilterPreset }) => void;
+  trackedOrderId: string | null;
+  setTrackedOrderId: (id: string | null) => void;
+  openOrderTracking: (orderId: string) => void;
+  navigateTo: (
+    view: AppView,
+    options?: { productId?: string; orderId?: string; filter?: CatalogFilterPreset }
+  ) => void;
   catalogPreset: CatalogFilterPreset;
   setCatalogPreset: React.Dispatch<React.SetStateAction<CatalogFilterPreset>>;
 
-  // Catalog Data
+  // Catalog & Sellers Data
   products: Product[];
   categories: string[];
   reviews: ProductReview[];
+  sellers: LocalSeller[];
+  mySeller: LocalSeller | null;
   addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'rating' | 'reviewCount'>) => void;
   updateProduct: (id: string, updates: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
@@ -82,6 +118,35 @@ interface StoreContextValue {
   deleteCategory: (name: string) => void;
   resetCatalogToDefaults: () => void;
   addProductReview: (review: Omit<ProductReview, 'id' | 'date' | 'verified'>) => void;
+
+  // Local Seller Operations
+  registerLocalSeller: (payload: {
+    shopName: string;
+    category: string;
+    city: string;
+    state: string;
+    pinCode: string;
+    licenseType: LocalSeller['licenseType'];
+    licenseCode: string;
+    description: string;
+  }) => Promise<AuthActionResult>;
+  publishSellerProduct: (payload: {
+    name: string;
+    brand: string;
+    category: string;
+    price: number;
+    originalPrice: number;
+    stock: number;
+    image?: string;
+    visualKey: ProductVisualKey;
+    description: string;
+  }) => Promise<AuthActionResult>;
+  updateSellerProduct: (
+    id: string,
+    updates: { name?: string; price?: number; stock?: number; image?: string }
+  ) => Promise<AuthActionResult>;
+  deleteSellerProduct: (id: string) => Promise<AuthActionResult>;
+  toggleSellerStatus: (sellerId: string, status: 'Verified' | 'Suspended') => Promise<void>;
 
   // Cart & Coupons
   cart: CartItem[];
@@ -112,15 +177,43 @@ interface StoreContextValue {
     customerPhone: string;
     shippingAddress: { street: string; city: string; state: string; pinCode: string };
     paymentMethod: PaymentMethod;
-  }) => DemoOrder;
+  }) => Promise<DemoOrder | null>;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  lookupRemoteOrder: (query: string) => Promise<DemoOrder | null>;
 
-  // User Profile & Addresses
+  // User Profile, Google Auth, Email Auth & Customer Verification
   userProfile: UserProfile;
+  customers: CustomerRecord[];
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (open: boolean) => void;
+  signInWithGoogle: (payload: {
+    name: string;
+    email: string;
+    phone?: string;
+    idToken?: string;
+  }) => Promise<boolean>;
+  signInWithEmail: (payload: { email: string; password: string }) => Promise<AuthActionResult>;
+  registerWithEmail: (payload: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+  }) => Promise<AuthActionResult>;
+  requestOtpCode: (channel: 'email' | 'phone') => Promise<AuthActionResult>;
+  verifyOtpCode: (channel: 'email' | 'phone', code: string) => Promise<AuthActionResult>;
+  signOutCustomer: () => Promise<void>;
+  verifyCurrentCustomer: (opts?: { email?: boolean; phone?: boolean }) => void;
+  verifyCustomerById: (customerId: string) => void;
+  verifyAllCustomers: () => void;
   updateUserProfile: (updates: Partial<Pick<UserProfile, 'name' | 'email' | 'phone'>>) => void;
   addAddress: (address: Omit<Address, 'id'>) => void;
   removeAddress: (id: string) => void;
   setDefaultAddress: (id: string) => void;
+
+  // Admin Session (Strict In-Memory Bearer Auth)
+  adminSession: AdminSessionInfo | null;
+  setAdminSessionState: (session: AdminSessionInfo | null) => void;
+  refreshAdminDirectory: () => Promise<void>;
 
   // Discovery, Pin Code & Compare
   recentlyViewed: string[];
@@ -184,6 +277,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [categories, setCategories] = useState<string[]>(() =>
     loadFromStorage(STORAGE_KEYS.CATEGORIES, DEFAULT_CATEGORIES)
   );
+  const [sellers, setSellers] = useState<LocalSeller[]>(INITIAL_SELLERS);
+  const [mySeller, setMySeller] = useState<LocalSeller | null>(null);
+  const [adminSession, setAdminSessionState] = useState<AdminSessionInfo | null>(null);
+
   const [cart, setCart] = useState<CartItem[]>(() => loadFromStorage(STORAGE_KEYS.CART, []));
   const [wishlist, setWishlist] = useState<string[]>(() =>
     loadFromStorage(STORAGE_KEYS.WISHLIST, ['elec-001', 'home-001'])
@@ -193,6 +290,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
   const [userProfile, setUserProfile] = useState<UserProfile>(() =>
     loadFromStorage(STORAGE_KEYS.USER, INITIAL_USER_PROFILE)
+  );
+  const [customers, setCustomers] = useState<CustomerRecord[]>(() =>
+    loadFromStorage(STORAGE_KEYS.CUSTOMERS, INITIAL_CUSTOMERS)
   );
   const [reviews, setReviews] = useState<ProductReview[]>(() =>
     loadFromStorage(STORAGE_KEYS.REVIEWS, INITIAL_REVIEWS)
@@ -214,14 +314,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
+  const [trackedOrderId, setTrackedOrderId] = useState<string | null>(
+    () => INITIAL_ORDERS[1]?.id || INITIAL_ORDERS[0]?.id || null
+  );
   const [catalogPreset, setCatalogPreset] = useState<CatalogFilterPreset>({});
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [quickViewProductId, setQuickViewProductId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Persist to LocalStorage
+  // Bootstrap authoritative catalog & verified local sellers from Express API
+  useEffect(() => {
+    let active = true;
+    apiRequest<{
+      products: Product[];
+      categories: string[];
+      reviews: ProductReview[];
+      sellers: LocalSeller[];
+    }>('/api/store/bootstrap').then((res) => {
+      if (!active || !res.ok || !res.data) return;
+      if (Array.isArray(res.data.products) && res.data.products.length > 0) {
+        setProducts(res.data.products);
+      }
+      if (Array.isArray(res.data.categories) && res.data.categories.length > 0) {
+        setCategories(res.data.categories);
+      }
+      if (Array.isArray(res.data.reviews) && res.data.reviews.length > 0) {
+        setReviews(res.data.reviews);
+      }
+      if (Array.isArray(res.data.sellers)) {
+        setSellers(res.data.sellers);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist non-sensitive UI preferences & cart to LocalStorage
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
   }, [products]);
@@ -240,6 +372,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userProfile));
   }, [userProfile]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customers));
+  }, [customers]);
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(reviews));
   }, [reviews]);
@@ -273,15 +408,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const navigateTo = useCallback(
-    (view: AppView, options?: { productId?: string; filter?: CatalogFilterPreset }) => {
+    (
+      view: AppView,
+      options?: { productId?: string; orderId?: string; filter?: CatalogFilterPreset }
+    ) => {
       if (options?.productId) {
         setSelectedProductId(options.productId);
         recordProductView(options.productId);
       }
+      if (options?.orderId) {
+        setTrackedOrderId(options.orderId);
+      }
       if (options?.filter) {
         setCatalogPreset(options.filter);
-      } else if (view === 'catalog' && !options?.filter) {
-        // Preserve existing preset unless navigating intentionally
       }
       if (view !== 'checkout') {
         setBuyNowItem(null);
@@ -292,12 +431,62 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [recordProductView]
   );
 
-  // Catalog CRUD (Admin)
+  const openOrderTracking = useCallback((orderId: string) => {
+    setTrackedOrderId(orderId);
+    setCurrentView('track-order');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Admin Directory Refresh
+  const refreshAdminDirectory = useCallback(async () => {
+    if (!getMemoryAdminToken()) return;
+    const res = await apiRequest<{ customers: CustomerRecord[]; sellers: LocalSeller[] }>(
+      '/api/admin/customers',
+      { authScope: 'admin' }
+    );
+    if (res.ok && res.data) {
+      setCustomers(res.data.customers);
+      setSellers(res.data.sellers);
+    }
+  }, []);
+
+  // Catalog CRUD (Admin - server-backed when Admin token present)
   const addProduct = useCallback(
     (newProd: Omit<Product, 'id' | 'createdAt' | 'rating' | 'reviewCount'>) => {
+      const safeImage = sanitizeSafeImageUrl(newProd.image);
+      const cleanName = sanitizeInputText(newProd.name, 120);
+      const cleanBrand = sanitizeInputText(newProd.brand, 80) || 'Velmora Studio';
+      const cleanDesc = sanitizeInputText(newProd.description, 800);
+
+      if (getMemoryAdminToken()) {
+        apiRequest<{ product: Product }>('/api/admin/products', {
+          method: 'POST',
+          authScope: 'admin',
+          body: {
+            ...newProd,
+            name: cleanName,
+            brand: cleanBrand,
+            description: cleanDesc,
+            image: safeImage,
+          },
+        }).then((res) => {
+          if (res.ok && res.data?.product) {
+            setProducts((prev) => [res.data!.product, ...prev]);
+            showToast(`Added "${res.data.product.name}" to storefront catalog`);
+          } else {
+            showToast(res.error || 'Could not add product', 'warning');
+          }
+        });
+        return;
+      }
+
       const id = `prod-${Date.now().toString(36)}`;
       const created: Product = {
         ...newProd,
+        name: cleanName,
+        brand: cleanBrand,
+        description: cleanDesc,
+        image: safeImage,
         id,
         rating: 4.5,
         reviewCount: 1,
@@ -311,9 +500,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateProduct = useCallback(
     (id: string, updates: Partial<Product>) => {
-      setProducts((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
-      );
+      const safeUpdates: Partial<Product> = { ...updates };
+      if (updates.image !== undefined) {
+        safeUpdates.image = sanitizeSafeImageUrl(updates.image);
+      }
+      if (updates.name !== undefined) {
+        safeUpdates.name = sanitizeInputText(updates.name, 120);
+      }
+
+      if (getMemoryAdminToken()) {
+        apiRequest<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          authScope: 'admin',
+          body: safeUpdates,
+        }).then((res) => {
+          if (res.ok && res.data?.product) {
+            setProducts((prev) => prev.map((p) => (p.id === id ? res.data!.product : p)));
+            showToast('Product updated on storefront');
+          }
+        });
+        return;
+      }
+
+      setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...safeUpdates } : p)));
       showToast('Product updated on storefront');
     },
     [showToast]
@@ -321,6 +530,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteProduct = useCallback(
     (id: string) => {
+      if (getMemoryAdminToken()) {
+        apiRequest(`/api/admin/products/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          authScope: 'admin',
+        }).then((res) => {
+          if (res.ok) {
+            setProducts((prev) => prev.filter((p) => p.id !== id));
+            setCart((prev) => prev.filter((c) => c.productId !== id));
+            setWishlist((prev) => prev.filter((w) => w !== id));
+            showToast('Product removed from catalog', 'info');
+          }
+        });
+        return;
+      }
+
       setProducts((prev) => prev.filter((p) => p.id !== id));
       setCart((prev) => prev.filter((c) => c.productId !== id));
       setWishlist((prev) => prev.filter((w) => w !== id));
@@ -331,7 +555,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addCategory = useCallback(
     (name: string) => {
-      const trimmed = name.trim();
+      const trimmed = sanitizeInputText(name, 50);
       if (!trimmed) return;
       if (categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
         showToast('Category already exists', 'warning');
@@ -354,13 +578,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const resetCatalogToDefaults = useCallback(() => {
     setProducts(INITIAL_PRODUCTS);
     setCategories(DEFAULT_CATEGORIES);
-    showToast('Catalog reset to 32 default products', 'info');
+    showToast('Catalog reset to 48 default products', 'info');
   }, [showToast]);
 
   const addProductReview = useCallback(
     (reviewInput: Omit<ProductReview, 'id' | 'date' | 'verified'>) => {
       const newRev: ProductReview = {
         ...reviewInput,
+        author: sanitizeInputText(reviewInput.author, 80),
+        title: sanitizeInputText(reviewInput.title, 120),
+        comment: sanitizeInputText(reviewInput.comment, 600),
         id: `rev-${Date.now().toString(36)}`,
         date: new Date().toISOString().slice(0, 10),
         verified: true,
@@ -381,6 +608,520 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showToast('Thank you! Your review has been published.');
     },
     [showToast]
+  );
+
+  // ==================== AUTHENTICATION SYNC HELPERS ====================
+  const applyAuthenticatedUser = useCallback(
+    (payload: {
+      token: string;
+      user: {
+        id: string;
+        name: string;
+        email: string;
+        phone: string;
+        city?: string;
+        authProvider: 'google' | 'email';
+        verified: boolean;
+        emailVerified: boolean;
+        phoneVerified: boolean;
+        verificationBadgeId: string;
+        verifiedAt?: string;
+        sellerId?: string;
+      };
+      seller: LocalSeller | null;
+    }) => {
+      setMemoryUserToken(payload.token);
+      setUserProfile((prev) => ({
+        ...prev,
+        id: payload.user.id,
+        name: payload.user.name,
+        email: payload.user.email,
+        phone: payload.user.phone,
+        authProvider: payload.user.authProvider,
+        isSignedIn: true,
+        verified: payload.user.verified,
+        emailVerified: payload.user.emailVerified,
+        phoneVerified: payload.user.phoneVerified,
+        verificationBadgeId: payload.user.verificationBadgeId,
+        verifiedAt: payload.user.verifiedAt || prev.verifiedAt,
+        sellerId: payload.user.sellerId,
+      }));
+      setMySeller(payload.seller);
+      if (payload.seller) {
+        setSellers((prev) => {
+          const exists = prev.some((s) => s.id === payload.seller!.id);
+          return exists
+            ? prev.map((s) => (s.id === payload.seller!.id ? payload.seller! : s))
+            : [payload.seller!, ...prev];
+        });
+      }
+      setCustomers((prev) => {
+        const emailLower = payload.user.email.toLowerCase();
+        const exists = prev.find((c) => c.email.toLowerCase() === emailLower);
+        if (exists) {
+          return prev.map((c) =>
+            c.email.toLowerCase() === emailLower
+              ? {
+                  ...c,
+                  name: payload.user.name,
+                  phone: payload.user.phone,
+                  authProvider: payload.user.authProvider,
+                  verified: payload.user.verified,
+                  emailVerified: payload.user.emailVerified,
+                  phoneVerified: payload.user.phoneVerified,
+                }
+              : c
+          );
+        }
+        return [
+          {
+            id: payload.user.id,
+            name: payload.user.name,
+            email: payload.user.email,
+            phone: payload.user.phone,
+            city: payload.user.city || 'Bengaluru',
+            authProvider: payload.user.authProvider,
+            verified: payload.user.verified,
+            emailVerified: payload.user.emailVerified,
+            phoneVerified: payload.user.phoneVerified,
+            verificationBadgeId: payload.user.verificationBadgeId,
+            joinedAt: new Date().toISOString().slice(0, 10),
+            ordersCount: 0,
+            totalSpent: 0,
+          },
+          ...prev,
+        ];
+      });
+    },
+    []
+  );
+
+  const signInWithGoogle = useCallback(
+    async (payload: {
+      name: string;
+      email: string;
+      phone?: string;
+      idToken?: string;
+    }): Promise<boolean> => {
+      const res = await apiRequest<{
+        token: string;
+        user: Parameters<typeof applyAuthenticatedUser>[0]['user'];
+        seller: LocalSeller | null;
+      }>('/api/auth/google', {
+        method: 'POST',
+        body: {
+          name: sanitizeInputText(payload.name, 80),
+          email: sanitizeInputText(payload.email, 120).toLowerCase(),
+          phone: sanitizeInputText(payload.phone || '', 24),
+          idToken: payload.idToken,
+        },
+      });
+
+      if (!res.ok || !res.data?.token) {
+        showToast(res.error || 'Google authentication failed', 'warning');
+        return false;
+      }
+
+      applyAuthenticatedUser(res.data);
+      setIsAuthModalOpen(false);
+      showToast(`Signed in & verified via Google (${res.data.user.email})`);
+      return true;
+    },
+    [applyAuthenticatedUser, showToast]
+  );
+
+  const registerWithEmail = useCallback(
+    async (payload: {
+      name: string;
+      email: string;
+      phone: string;
+      password: string;
+    }): Promise<AuthActionResult> => {
+      const res = await apiRequest<{
+        token: string;
+        user: Parameters<typeof applyAuthenticatedUser>[0]['user'];
+        seller: LocalSeller | null;
+      }>('/api/auth/register', {
+        method: 'POST',
+        body: {
+          name: sanitizeInputText(payload.name, 80),
+          email: sanitizeInputText(payload.email, 120).toLowerCase(),
+          phone: sanitizeInputText(payload.phone, 24),
+          password: payload.password,
+        },
+      });
+
+      if (!res.ok || !res.data?.token) {
+        return { ok: false, error: res.error || 'Registration failed.' };
+      }
+
+      applyAuthenticatedUser(res.data);
+      showToast('Account created — complete 6-digit OTP verification');
+      return { ok: true };
+    },
+    [applyAuthenticatedUser, showToast]
+  );
+
+  const signInWithEmail = useCallback(
+    async (payload: { email: string; password: string }): Promise<AuthActionResult> => {
+      const res = await apiRequest<{
+        token: string;
+        user: Parameters<typeof applyAuthenticatedUser>[0]['user'];
+        seller: LocalSeller | null;
+      }>('/api/auth/login', {
+        method: 'POST',
+        body: {
+          email: sanitizeInputText(payload.email, 120).toLowerCase(),
+          password: payload.password,
+        },
+      });
+
+      if (!res.ok || !res.data?.token) {
+        return { ok: false, error: res.error || 'Invalid email or password.' };
+      }
+
+      applyAuthenticatedUser(res.data);
+      setIsAuthModalOpen(false);
+      showToast(`Signed in as ${res.data.user.name}`);
+      return { ok: true };
+    },
+    [applyAuthenticatedUser, showToast]
+  );
+
+  const requestOtpCode = useCallback(
+    async (channel: 'email' | 'phone'): Promise<AuthActionResult> => {
+      if (!getMemoryUserToken()) {
+        return {
+          ok: false,
+          error: 'Sign in with Google or Email & Password first before requesting an OTP.',
+        };
+      }
+      const res = await apiRequest<{
+        sent: boolean;
+        maskedTarget: string;
+        previewCode?: string;
+      }>('/api/auth/otp/request', {
+        method: 'POST',
+        authScope: 'user',
+        body: { channel },
+      });
+
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error || 'Could not issue OTP.' };
+      }
+      return {
+        ok: true,
+        previewCode: res.data.previewCode,
+        maskedTarget: res.data.maskedTarget,
+      };
+    },
+    []
+  );
+
+  const verifyOtpCode = useCallback(
+    async (channel: 'email' | 'phone', code: string): Promise<AuthActionResult> => {
+      if (!getMemoryUserToken()) {
+        return { ok: false, error: 'Active session required to verify OTP.' };
+      }
+      const res = await apiRequest<{
+        token: string;
+        user: Parameters<typeof applyAuthenticatedUser>[0]['user'];
+        seller: LocalSeller | null;
+      }>('/api/auth/otp/verify', {
+        method: 'POST',
+        authScope: 'user',
+        body: { channel, code },
+      });
+
+      if (!res.ok || !res.data?.token) {
+        return { ok: false, error: res.error || 'Invalid verification code.' };
+      }
+
+      applyAuthenticatedUser(res.data);
+      showToast(
+        `${channel === 'email' ? 'Email' : 'Mobile'} verified!${
+          res.data.user.verified ? ' Full Verified Badge unlocked.' : ''
+        }`
+      );
+      if (res.data.user.verified) {
+        setIsAuthModalOpen(false);
+      }
+      return { ok: true };
+    },
+    [applyAuthenticatedUser, showToast]
+  );
+
+  const signOutCustomer = useCallback(async () => {
+    if (getMemoryUserToken()) {
+      await apiRequest('/api/auth/logout', { method: 'POST', authScope: 'user' });
+    }
+    setMemoryUserToken(null);
+    setMySeller(null);
+    setUserProfile((prev) => ({
+      ...prev,
+      isSignedIn: false,
+      authProvider: 'demo',
+      sellerId: undefined,
+    }));
+    showToast('Signed out securely and revoked session token', 'info');
+  }, [showToast]);
+
+  const verifyCurrentCustomer = useCallback(
+    (opts?: { email?: boolean; phone?: boolean }) => {
+      const today = new Date().toISOString().slice(0, 10);
+      setUserProfile((prev) => {
+        const nextEmailVer = opts?.email ?? true;
+        const nextPhoneVer = opts?.phone ?? true;
+        const nextVerified = nextEmailVer && nextPhoneVer;
+        return {
+          ...prev,
+          emailVerified: nextEmailVer,
+          phoneVerified: nextPhoneVer,
+          verified: nextVerified,
+          verifiedAt: nextVerified ? today : prev.verifiedAt,
+        };
+      });
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.email.toLowerCase() === userProfile.email.toLowerCase()
+            ? { ...c, verified: true, emailVerified: true, phoneVerified: true }
+            : c
+        )
+      );
+      showToast('Customer identity verified successfully');
+    },
+    [showToast, userProfile.email]
+  );
+
+  const verifyCustomerById = useCallback(
+    (customerId: string) => {
+      if (getMemoryAdminToken()) {
+        apiRequest(`/api/admin/customers/${encodeURIComponent(customerId)}/verify`, {
+          method: 'POST',
+          authScope: 'admin',
+        }).then((res) => {
+          if (res.ok) {
+            setCustomers((prev) =>
+              prev.map((c) =>
+                c.id === customerId
+                  ? { ...c, verified: true, emailVerified: true, phoneVerified: true }
+                  : c
+              )
+            );
+            showToast('Customer verification badge approved');
+          }
+        });
+        return;
+      }
+
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === customerId
+            ? { ...c, verified: true, emailVerified: true, phoneVerified: true }
+            : c
+        )
+      );
+      showToast('Customer verification badge approved');
+    },
+    [showToast]
+  );
+
+  const verifyAllCustomers = useCallback(() => {
+    if (getMemoryAdminToken()) {
+      apiRequest<{ customers: CustomerRecord[] }>('/api/admin/customers/verify-all', {
+        method: 'POST',
+        authScope: 'admin',
+      }).then((res) => {
+        if (res.ok && res.data?.customers) {
+          setCustomers(res.data.customers);
+          setUserProfile((prev) => ({
+            ...prev,
+            verified: true,
+            emailVerified: true,
+            phoneVerified: true,
+          }));
+          showToast('All marketplace customers verified');
+        }
+      });
+      return;
+    }
+
+    setCustomers((prev) =>
+      prev.map((c) => ({
+        ...c,
+        verified: true,
+        emailVerified: true,
+        phoneVerified: true,
+      }))
+    );
+    setUserProfile((prev) => ({
+      ...prev,
+      verified: true,
+      emailVerified: true,
+      phoneVerified: true,
+    }));
+    showToast('All marketplace customers verified');
+  }, [showToast]);
+
+  // ==================== LOCAL SELLER OPERATIONS ====================
+  const registerLocalSeller = useCallback(
+    async (payload: {
+      shopName: string;
+      category: string;
+      city: string;
+      state: string;
+      pinCode: string;
+      licenseType: LocalSeller['licenseType'];
+      licenseCode: string;
+      description: string;
+    }): Promise<AuthActionResult> => {
+      if (!getMemoryUserToken()) {
+        return {
+          ok: false,
+          error: 'Please sign in via Google Auth or Email & OTP before opening a seller storefront.',
+        };
+      }
+
+      const res = await apiRequest<{
+        token: string;
+        seller: LocalSeller;
+        user: Parameters<typeof applyAuthenticatedUser>[0]['user'];
+      }>('/api/sellers/register', {
+        method: 'POST',
+        authScope: 'user',
+        body: payload,
+      });
+
+      if (!res.ok || !res.data?.seller) {
+        return { ok: false, error: res.error || 'Could not register local storefront.' };
+      }
+
+      applyAuthenticatedUser({
+        token: res.data.token,
+        user: res.data.user,
+        seller: res.data.seller,
+      });
+      showToast(`Verified Local Storefront "${res.data.seller.shopName}" is now live!`);
+      return { ok: true };
+    },
+    [applyAuthenticatedUser, showToast]
+  );
+
+  const publishSellerProduct = useCallback(
+    async (payload: {
+      name: string;
+      brand: string;
+      category: string;
+      price: number;
+      originalPrice: number;
+      stock: number;
+      image?: string;
+      visualKey: ProductVisualKey;
+      description: string;
+    }): Promise<AuthActionResult> => {
+      if (!getMemoryUserToken()) {
+        return { ok: false, error: 'Sign in with your verified seller account first.' };
+      }
+      const safeImage = sanitizeSafeImageUrl(payload.image);
+      if (payload.image && payload.image.trim() && !safeImage) {
+        return {
+          ok: false,
+          error: 'Product image URL must use https:// or a verified local studio path.',
+        };
+      }
+
+      const res = await apiRequest<{ product: Product }>('/api/sellers/products', {
+        method: 'POST',
+        authScope: 'user',
+        body: { ...payload, image: safeImage },
+      });
+
+      if (!res.ok || !res.data?.product) {
+        return { ok: false, error: res.error || 'Could not publish product listing.' };
+      }
+
+      setProducts((prev) => [res.data!.product, ...prev]);
+      showToast(`Published "${res.data.product.name}" to Velmora Marketplace`);
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const updateSellerProduct = useCallback(
+    async (
+      id: string,
+      updates: { name?: string; price?: number; stock?: number; image?: string }
+    ): Promise<AuthActionResult> => {
+      const res = await apiRequest<{ product: Product }>(
+        `/api/sellers/products/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          authScope: 'user',
+          body: updates,
+        }
+      );
+
+      if (!res.ok || !res.data?.product) {
+        showToast(res.error || 'Could not update listing', 'warning');
+        return { ok: false, error: res.error };
+      }
+
+      setProducts((prev) => prev.map((p) => (p.id === id ? res.data!.product : p)));
+      showToast('Listing updated');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const deleteSellerProduct = useCallback(
+    async (id: string): Promise<AuthActionResult> => {
+      const res = await apiRequest(`/api/sellers/products/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        authScope: 'user',
+      });
+
+      if (!res.ok) {
+        showToast(res.error || 'Could not remove listing', 'warning');
+        return { ok: false, error: res.error };
+      }
+
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+      setCart((prev) => prev.filter((c) => c.productId !== id));
+      setWishlist((prev) => prev.filter((w) => w !== id));
+      showToast('Seller listing removed from marketplace', 'info');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const toggleSellerStatus = useCallback(
+    async (sellerId: string, status: 'Verified' | 'Suspended') => {
+      const res = await apiRequest<{ seller: LocalSeller }>(
+        `/api/admin/sellers/${encodeURIComponent(sellerId)}/status`,
+        {
+          method: 'POST',
+          authScope: 'admin',
+          body: { status },
+        }
+      );
+
+      if (!res.ok || !res.data?.seller) {
+        showToast(res.error || 'Admin authorization required to change seller status', 'warning');
+        return;
+      }
+
+      setSellers((prev) => prev.map((s) => (s.id === sellerId ? res.data!.seller : s)));
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.sellerId === sellerId ? { ...p, sellerVerified: res.data!.seller.verified } : p
+        )
+      );
+      if (mySeller?.id === sellerId) {
+        setMySeller(res.data.seller);
+      }
+      showToast(`Seller "${res.data.seller.shopName}" marked as ${status}`);
+    },
+    [mySeller?.id, showToast]
   );
 
   // Cart Actions
@@ -489,7 +1230,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       const totalAmount = Math.max(0, subtotal - couponDiscount + shippingFee);
-      const totalSavings = productSavings + couponDiscount + (subtotal > 0 && subtotal < 1499 && shippingFee === 0 ? 99 : 0);
+      const totalSavings =
+        productSavings +
+        couponDiscount +
+        (subtotal > 0 && subtotal < 1499 && shippingFee === 0 ? 99 : 0);
 
       return {
         itemCount,
@@ -565,67 +1309,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [addToCart]
   );
 
-  // Orders & Checkout
+  // Orders & Checkout (server-authoritative pricing & stock validation)
   const placeDemoOrder = useCallback(
-    (payload: {
+    async (payload: {
       customerName: string;
       customerEmail: string;
       customerPhone: string;
       shippingAddress: { street: string; city: string; state: string; pinCode: string };
       paymentMethod: PaymentMethod;
-    }): DemoOrder => {
+    }): Promise<DemoOrder | null> => {
       const sourceItems = buyNowItem ? [buyNowItem] : cart;
-      const totals = calculateTotalsForItems(sourceItems, appliedCoupon);
+      if (sourceItems.length === 0) return null;
 
-      const snapshots = sourceItems
-        .map((item) => {
-          const p = products.find((prod) => prod.id === item.productId);
-          if (!p) return null;
-          return {
-            productId: p.id,
-            name: p.name,
-            brand: p.brand,
-            category: p.category,
-            image: p.image,
-            visualKey: p.visualKey,
-            accentColor: p.accentColor,
-            price: p.price,
-            originalPrice: p.originalPrice,
-            quantity: item.quantity,
-          };
-        })
-        .filter((x): x is NonNullable<typeof x> => x !== null);
-
-      const etaDate = new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-US', {
-        month: 'short',
-        day: '2-digit',
-        year: 'numeric',
+      const res = await apiRequest<{ order: DemoOrder }>('/api/orders', {
+        method: 'POST',
+        authScope: 'user',
+        body: {
+          items: sourceItems,
+          couponCode: appliedCoupon,
+          customerName: sanitizeInputText(payload.customerName, 80),
+          customerEmail: sanitizeInputText(payload.customerEmail, 120),
+          customerPhone: sanitizeInputText(payload.customerPhone, 24),
+          shippingAddress: {
+            street: sanitizeInputText(payload.shippingAddress.street, 200),
+            city: sanitizeInputText(payload.shippingAddress.city, 80),
+            state: sanitizeInputText(payload.shippingAddress.state, 80),
+            pinCode: sanitizeInputText(payload.shippingAddress.pinCode, 10),
+          },
+          paymentMethod: payload.paymentMethod,
+        },
       });
 
-      const orderId = `VLM-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      const newOrder: DemoOrder = {
-        id: orderId,
-        date: new Date().toISOString().slice(0, 10),
-        customerName: payload.customerName,
-        customerEmail: payload.customerEmail,
-        customerPhone: payload.customerPhone,
-        shippingAddress: payload.shippingAddress,
-        paymentMethod: payload.paymentMethod,
-        items: snapshots,
-        subtotal: totals.subtotal,
-        mrpTotal: totals.mrpTotal,
-        productSavings: totals.productSavings,
-        couponCode: totals.couponDiscount > 0 || appliedCoupon === 'FREESHIP' ? appliedCoupon : null,
-        couponDiscount: totals.couponDiscount,
-        shippingFee: totals.shippingFee,
-        totalAmount: totals.totalAmount,
-        status: 'Confirmed',
-        estimatedDelivery: etaDate,
-      };
+      if (!res.ok || !res.data?.order) {
+        showToast(res.error || 'Unable to confirm order. Check stock and details.', 'warning');
+        return null;
+      }
 
+      const newOrder = res.data.order;
       setOrders((prev) => [newOrder, ...prev]);
 
-      // Deduct demo stock cleanly
+      // Deduct stock locally to match server
       setProducts((prev) =>
         prev.map((p) => {
           const ordered = sourceItems.find((i) => i.productId === p.id);
@@ -634,38 +1357,149 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         })
       );
 
+      // Update customer directory
+      setCustomers((prev) => {
+        const emailLower = newOrder.customerEmail.toLowerCase();
+        const exists = prev.find((c) => c.email.toLowerCase() === emailLower);
+        if (exists) {
+          return prev.map((c) =>
+            c.email.toLowerCase() === emailLower
+              ? {
+                  ...c,
+                  ordersCount: c.ordersCount + 1,
+                  totalSpent: c.totalSpent + newOrder.totalAmount,
+                  city: newOrder.shippingAddress.city,
+                }
+              : c
+          );
+        }
+        return [
+          {
+            id: `cust-${Date.now().toString(36)}`,
+            name: newOrder.customerName,
+            email: newOrder.customerEmail,
+            phone: newOrder.customerPhone,
+            city: newOrder.shippingAddress.city,
+            authProvider: userProfile.authProvider,
+            verified: newOrder.customerVerified ?? userProfile.verified,
+            emailVerified: userProfile.emailVerified,
+            phoneVerified: userProfile.phoneVerified,
+            verificationBadgeId: userProfile.verificationBadgeId,
+            joinedAt: new Date().toISOString().slice(0, 10),
+            ordersCount: 1,
+            totalSpent: newOrder.totalAmount,
+          },
+          ...prev,
+        ];
+      });
+
       if (buyNowItem) {
         setBuyNowItem(null);
       } else {
         setCart([]);
       }
       setAppliedCoupon(null);
-      setLastOrderId(orderId);
+      setLastOrderId(newOrder.id);
+      setTrackedOrderId(newOrder.id);
       setCurrentView('order-success');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast(`Demo Order ${orderId} confirmed!`);
+      showToast(`Order ${newOrder.id} confirmed · Tracking ID ${newOrder.trackingNumber}`);
       return newOrder;
     },
-    [appliedCoupon, buyNowItem, calculateTotalsForItems, cart, products, showToast]
+    [
+      appliedCoupon,
+      buyNowItem,
+      cart,
+      showToast,
+      userProfile.authProvider,
+      userProfile.emailVerified,
+      userProfile.phoneVerified,
+      userProfile.verificationBadgeId,
+      userProfile.verified,
+    ]
   );
 
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus) => {
+      if (getMemoryAdminToken()) {
+        apiRequest<{ order: DemoOrder }>(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+          method: 'PATCH',
+          authScope: 'admin',
+          body: { status },
+        }).then((res) => {
+          if (res.ok && res.data?.order) {
+            setOrders((prev) => prev.map((o) => (o.id === orderId ? res.data!.order : o)));
+            showToast(`Order ${orderId} marked as ${status}`);
+          }
+        });
+        return;
+      }
+
+      if (getMemoryUserToken()) {
+        apiRequest<{ order: DemoOrder }>(`/api/orders/${encodeURIComponent(orderId)}/advance`, {
+          method: 'POST',
+          authScope: 'user',
+        });
+      }
+
       setOrders((prev) =>
-        prev.map((ord) => (ord.id === orderId ? { ...ord, status } : ord))
+        prev.map((ord) => {
+          if (ord.id !== orderId) return ord;
+          const hubByStatus: Record<OrderStatus, string> = {
+            Confirmed: 'Order Verified · Mumbai Fulfillment Desk',
+            Packed: 'Quality Sealed · Bhiwandi Dispatch Bay',
+            Shipped: `In Transit · ${ord.shippingAddress.city} Regional Sort Center`,
+            'Out for Delivery': `Out for Delivery · ${ord.shippingAddress.city} Local Hub`,
+            Delivered: `Delivered · ${ord.shippingAddress.city} (${ord.shippingAddress.pinCode})`,
+            Cancelled: 'Order Cancelled · Refund Initiated',
+          };
+          return { ...ord, status, currentHub: hubByStatus[status] || ord.currentHub };
+        })
       );
       showToast(`Order ${orderId} marked as ${status}`);
     },
     [showToast]
   );
 
+  const lookupRemoteOrder = useCallback(async (query: string): Promise<DemoOrder | null> => {
+    const q = sanitizeInputText(query, 64);
+    if (!q) return null;
+    const res = await apiRequest<{ order: DemoOrder }>(
+      `/api/orders/track/${encodeURIComponent(q)}`,
+      { authScope: getMemoryAdminToken() ? 'admin' : 'user' }
+    );
+    if (res.ok && res.data?.order) {
+      return res.data.order;
+    }
+    return null;
+  }, []);
+
   // User Profile & Addresses
   const updateUserProfile = useCallback(
     (updates: Partial<Pick<UserProfile, 'name' | 'email' | 'phone'>>) => {
-      setUserProfile((prev) => ({ ...prev, ...updates }));
-      showToast('Demo profile updated');
+      const cleanUpdates: Partial<Pick<UserProfile, 'name' | 'email' | 'phone'>> = {
+        ...(updates.name !== undefined ? { name: sanitizeInputText(updates.name, 80) } : {}),
+        ...(updates.email !== undefined
+          ? { email: sanitizeInputText(updates.email, 120).toLowerCase() }
+          : {}),
+        ...(updates.phone !== undefined ? { phone: sanitizeInputText(updates.phone, 24) } : {}),
+      };
+      setUserProfile((prev) => ({ ...prev, ...cleanUpdates }));
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.email.toLowerCase() === userProfile.email.toLowerCase()
+            ? {
+                ...c,
+                name: cleanUpdates.name ?? c.name,
+                email: cleanUpdates.email ?? c.email,
+                phone: cleanUpdates.phone ?? c.phone,
+              }
+            : c
+        )
+      );
+      showToast('Customer profile updated');
     },
-    [showToast]
+    [showToast, userProfile.email]
   );
 
   const addAddress = useCallback(
@@ -709,7 +1543,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Search History & Compare
   const recordSearch = useCallback((term: string) => {
-    const clean = term.trim();
+    const clean = sanitizeInputText(term, 80);
     if (clean.length < 2) return;
     setRecentSearches((prev) =>
       [clean, ...prev.filter((t) => t.toLowerCase() !== clean.toLowerCase())].slice(0, 6)
@@ -760,12 +1594,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentView,
     selectedProductId,
     lastOrderId,
+    trackedOrderId,
+    setTrackedOrderId,
+    openOrderTracking,
     navigateTo,
     catalogPreset,
     setCatalogPreset,
     products,
     categories,
     reviews,
+    sellers,
+    mySeller,
     addProduct,
     updateProduct,
     deleteProduct,
@@ -773,6 +1612,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     deleteCategory,
     resetCatalogToDefaults,
     addProductReview,
+    registerLocalSeller,
+    publishSellerProduct,
+    updateSellerProduct,
+    deleteSellerProduct,
+    toggleSellerStatus,
     cart,
     isCartDrawerOpen,
     setIsCartDrawerOpen,
@@ -793,11 +1637,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     orders,
     placeDemoOrder,
     updateOrderStatus,
+    lookupRemoteOrder,
     userProfile,
+    customers,
+    isAuthModalOpen,
+    setIsAuthModalOpen,
+    signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
+    requestOtpCode,
+    verifyOtpCode,
+    signOutCustomer,
+    verifyCurrentCustomer,
+    verifyCustomerById,
+    verifyAllCustomers,
     updateUserProfile,
     addAddress,
     removeAddress,
     setDefaultAddress,
+    adminSession,
+    setAdminSessionState,
+    refreshAdminDirectory,
     recentlyViewed,
     recordProductView,
     recentSearches,

@@ -1,17 +1,23 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  BadgeCheck,
   Clock,
   Heart,
+  LogOut,
   MapPin,
   Package,
   Plus,
+  ShieldCheck,
+  Store,
   Trash2,
+  Truck,
   User,
 } from 'lucide-react';
 import { formatINR } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from './ProductCard';
 import { ProductVisual } from './ProductVisual';
+import { GoogleLogoSvg } from './GoogleAuthModal';
 
 type AccountTab = 'orders' | 'addresses' | 'profile' | 'wishlist' | 'recent';
 
@@ -19,6 +25,10 @@ export const AccountPage: React.FC = () => {
   const {
     userProfile,
     updateUserProfile,
+    setIsAuthModalOpen,
+    signOutCustomer,
+    verifyCurrentCustomer,
+    openOrderTracking,
     addAddress,
     removeAddress,
     setDefaultAddress,
@@ -33,6 +43,12 @@ export const AccountPage: React.FC = () => {
   const [name, setName] = useState(userProfile.name);
   const [email, setEmail] = useState(userProfile.email);
   const [phone, setPhone] = useState(userProfile.phone);
+
+  useEffect(() => {
+    setName(userProfile.name);
+    setEmail(userProfile.email);
+    setPhone(userProfile.phone);
+  }, [userProfile.email, userProfile.name, userProfile.phone]);
 
   const [showAddAddr, setShowAddAddr] = useState(false);
   const [addrLabel, setAddrLabel] = useState('Home');
@@ -74,10 +90,23 @@ export const AccountPage: React.FC = () => {
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8 animate-view-enter">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-200">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-200">
         <div>
-          <div className="text-xs font-medium text-purple-700">
-            Demo Customer Account · Local Browser Persistence
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+            {userProfile.verified ? (
+              <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                <BadgeCheck className="w-4 h-4" />
+                Verified Customer · {userProfile.verificationBadgeId}
+              </span>
+            ) : (
+              <span className="text-amber-700 font-semibold">Verification Pending</span>
+            )}
+            <span className="text-slate-300">|</span>
+            <span className="text-purple-700">
+              {userProfile.isSignedIn && userProfile.authProvider === 'google'
+                ? 'Google Authenticated'
+                : 'Local Session'}
+            </span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
             {userProfile.name}
@@ -87,30 +116,100 @@ export const AccountPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 p-1 bg-slate-100 rounded-lg">
-          {(
-            [
-              { id: 'orders', label: `Orders (${orders.length})`, icon: <Package className="w-3.5 h-3.5" /> },
-              { id: 'addresses', label: 'Addresses', icon: <MapPin className="w-3.5 h-3.5" /> },
-              { id: 'profile', label: 'Profile', icon: <User className="w-3.5 h-3.5" /> },
-              { id: 'wishlist', label: `Wishlist (${wishProducts.length})`, icon: <Heart className="w-3.5 h-3.5" /> },
-              { id: 'recent', label: 'Recently Viewed', icon: <Clock className="w-3.5 h-3.5" /> },
-            ] as { id: AccountTab; label: string; icon: React.ReactNode }[]
-          ).map((t) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1.5 p-1 bg-slate-100 rounded-lg">
+            {(
+              [
+                { id: 'orders', label: `Orders (${orders.length})`, icon: <Package className="w-3.5 h-3.5" /> },
+                { id: 'addresses', label: 'Addresses', icon: <MapPin className="w-3.5 h-3.5" /> },
+                { id: 'profile', label: 'Profile', icon: <User className="w-3.5 h-3.5" /> },
+                { id: 'wishlist', label: `Wishlist (${wishProducts.length})`, icon: <Heart className="w-3.5 h-3.5" /> },
+                { id: 'recent', label: 'Recently Viewed', icon: <Clock className="w-3.5 h-3.5" /> },
+              ] as { id: AccountTab; label: string; icon: React.ReactNode }[]
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  tab === t.id
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Google Auth & Customer Verification Status Strip */}
+      <div className="mt-6 p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+            {userProfile.isSignedIn ? (
+              <GoogleLogoSvg className="w-5 h-5" />
+            ) : (
+              <ShieldCheck className="w-5 h-5 text-purple-700" />
+            )}
+          </div>
+          <div className="text-xs space-y-0.5">
+            <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-2">
+              <span>
+                {userProfile.isSignedIn
+                  ? `Google Account Connected (${userProfile.email})`
+                  : 'Sign in with Google for Instant Verification'}
+              </span>
+              {userProfile.emailVerified && userProfile.phoneVerified && (
+                <span className="text-emerald-700 font-semibold">
+                  · Email &amp; Mobile Verified
+                </span>
+              )}
+            </div>
+            <div className="text-slate-500">
+              Verified customers get priority order tracking PINs, express checkout, and Verified Buyer review trust badges.
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!userProfile.verified && (
             <button
-              key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                tab === t.id
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={() => verifyCurrentCustomer({ email: true, phone: true })}
+              className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap"
             >
-              {t.icon}
-              <span>{t.label}</span>
+              Verify Account Now
             </button>
-          ))}
+          )}
+          <button
+            type="button"
+            onClick={() => navigateTo('sell')}
+            className="px-3.5 py-2 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>{userProfile.sellerId ? 'My Seller Storefront' : 'Sell Locally'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsAuthModalOpen(true)}
+            className="px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <GoogleLogoSvg className="w-3.5 h-3.5" />
+            <span>{userProfile.isSignedIn ? 'Switch Account / OTP' : 'Continue with Google'}</span>
+          </button>
+          {userProfile.isSignedIn && (
+            <button
+              type="button"
+              onClick={signOutCustomer}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -151,7 +250,7 @@ export const AccountPage: React.FC = () => {
                         <span className="font-medium text-slate-800">{order.paymentMethod}</span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <span
                         className={`font-semibold ${
                           order.status === 'Delivered'
@@ -166,6 +265,14 @@ export const AccountPage: React.FC = () => {
                       <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">
                         {formatINR(order.totalAmount)}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => openOrderTracking(order.id)}
+                        className="px-3 py-1 rounded-md bg-purple-700 hover:bg-purple-800 text-white font-semibold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>Track Order</span>
+                      </button>
                     </div>
                   </div>
                   <div className="p-5 divide-y divide-slate-100">

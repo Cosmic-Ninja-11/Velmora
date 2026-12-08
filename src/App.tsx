@@ -11,8 +11,11 @@ import { CatalogPage } from './components/CatalogPage';
 import { ProductDetailsPage } from './components/ProductDetailsPage';
 import { CartDrawer, CartPage } from './components/CartViews';
 import { CheckoutPage, OrderSuccessPage } from './components/CheckoutPage';
+import { OrderTrackingPage } from './components/OrderTrackingPage';
 import { AccountPage } from './components/AccountPage';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
+import { SellerPortalPage } from './components/SellerPortalPage';
+import { GoogleAuthModal } from './components/GoogleAuthModal';
 import {
   CompareFloatingBar,
   ComparePage,
@@ -42,6 +45,10 @@ const MarketplaceShell: React.FC = () => {
         return <CheckoutPage />;
       case 'order-success':
         return <OrderSuccessPage />;
+      case 'track-order':
+        return <OrderTrackingPage />;
+      case 'sell':
+        return <SellerPortalPage />;
       case 'account':
         return <AccountPage />;
       case 'admin':
@@ -61,6 +68,7 @@ const MarketplaceShell: React.FC = () => {
       <CartDrawer />
       <QuickViewModal />
       <CompareFloatingBar />
+      <GoogleAuthModal />
       <ToastStack />
       <BackToTopButton />
     </div>

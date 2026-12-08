@@ -1,18 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Clock,
   Heart,
   LayoutDashboard,
   MapPin,
   Menu,
+  PackageSearch,
   Search,
   ShoppingBag,
+  Store,
   User,
   X,
 } from 'lucide-react';
 import { formatINR } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { ProductVisual } from './ProductVisual';
+import { GoogleLogoSvg } from './GoogleAuthModal';
 
 export const Navbar: React.FC = () => {
   const {
@@ -22,6 +26,8 @@ export const Navbar: React.FC = () => {
     categories,
     cartTotals,
     wishlist,
+    userProfile,
+    setIsAuthModalOpen,
     pinCode,
     pinInfo,
     updatePinCode,
@@ -314,18 +320,35 @@ export const Navbar: React.FC = () => {
               Catalog
             </button>
 
-            <button
-              type="button"
-              onClick={() => navigateTo('account')}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                currentView === 'account'
-                  ? 'text-white bg-slate-800'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <User className="w-4 h-4" />
-              <span>Account</span>
-            </button>
+            {userProfile.isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('account')}
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  currentView === 'account'
+                    ? 'text-white bg-slate-800'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span>{userProfile.name.split(' ')[0]}</span>
+                {userProfile.verified && (
+                  <BadgeCheck
+                    className="w-3.5 h-3.5 text-emerald-400"
+                    aria-label="Verified Customer"
+                  />
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAuthModalOpen(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              >
+                <GoogleLogoSvg className="w-3.5 h-3.5" />
+                <span>Google Sign In</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -439,6 +462,32 @@ export const Navbar: React.FC = () => {
             >
               Today&apos;s Deals
             </button>
+            <div className="ml-auto flex items-center gap-5 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateTo('sell')}
+                className={`whitespace-nowrap shrink-0 py-2 border-b-2 inline-flex items-center gap-1.5 transition-colors ${
+                  currentView === 'sell'
+                    ? 'border-purple-400 text-purple-200'
+                    : 'border-transparent text-purple-300/90 hover:text-purple-200'
+                }`}
+              >
+                <Store className="w-3.5 h-3.5" />
+                <span>Sell Locally</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('track-order')}
+                className={`whitespace-nowrap shrink-0 py-2 border-b-2 inline-flex items-center gap-1.5 transition-colors ${
+                  currentView === 'track-order'
+                    ? 'border-emerald-400 text-emerald-300'
+                    : 'border-transparent text-emerald-300/90 hover:text-emerald-200'
+                }`}
+              >
+                <PackageSearch className="w-3.5 h-3.5" />
+                <span>Track Order</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -492,10 +541,18 @@ export const Navbar: React.FC = () => {
                     label: 'Full Catalog',
                     action: () => navigateTo('catalog', { filter: { category: 'All', search: '' } }),
                   },
-                  { label: 'My Account (Demo)', action: () => navigateTo('account') },
+                  {
+                    label: userProfile.isSignedIn
+                      ? `${userProfile.name} (Verified Account)`
+                      : 'Sign in with Google',
+                    action: () =>
+                      userProfile.isSignedIn ? navigateTo('account') : setIsAuthModalOpen(true),
+                  },
+                  { label: 'Sell Locally on Velmora', action: () => navigateTo('sell') },
+                  { label: 'Track Order Live', action: () => navigateTo('track-order') },
                   { label: `Wishlist (${wishlist.length})`, action: () => navigateTo('wishlist') },
                   { label: `Shopping Cart (${cartTotals.itemCount})`, action: () => navigateTo('cart') },
-                  { label: 'Admin Dashboard (Demo)', action: () => navigateTo('admin') },
+                  { label: 'Admin Login', action: () => navigateTo('admin') },
                 ].map((item) => (
                   <button
                     key={item.label}

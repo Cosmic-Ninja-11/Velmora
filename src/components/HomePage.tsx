@@ -170,26 +170,35 @@ export const HomePage: React.FC = () => {
             {[
               {
                 icon: <Truck className="w-4 h-4 text-purple-700" />,
-                title: 'Express Shipping',
-                desc: 'Free delivery above ₹1,499',
+                title: 'Live Order Tracking',
+                desc: 'Real-time hub scan & delivery PIN',
+                action: () => navigateTo('track-order'),
               },
               {
                 icon: <ShieldCheck className="w-4 h-4 text-purple-700" />,
-                title: 'Verified Quality',
-                desc: 'Authentic brand warranty',
+                title: 'Verified Customers',
+                desc: 'Google Auth & KYC-protected checkout',
+                action: () => navigateTo('account'),
               },
               {
                 icon: <RotateCcw className="w-4 h-4 text-purple-700" />,
                 title: '14-Day Returns',
                 desc: 'Hassle-free doorstep pickup',
+                action: () => navigateTo('catalog', { filter: { category: 'All' } }),
               },
               {
                 icon: <CheckCircle2 className="w-4 h-4 text-purple-700" />,
-                title: 'Demo Checkout Ready',
-                desc: 'UPI, Card & COD simulated',
+                title: 'Protected Checkout',
+                desc: 'UPI, Card & COD with instant OTP',
+                action: () => navigateTo('cart'),
               },
             ].map((item) => (
-              <div key={item.title} className="flex items-start gap-3">
+              <button
+                key={item.title}
+                type="button"
+                onClick={item.action}
+                className="flex items-start gap-3 text-left p-2 -m-2 rounded-lg hover:bg-white/80 transition-colors"
+              >
                 <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
                   {item.icon}
                 </div>
@@ -197,7 +206,7 @@ export const HomePage: React.FC = () => {
                   <div className="text-sm font-semibold text-slate-900">{item.title}</div>
                   <div className="text-xs text-slate-500">{item.desc}</div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>

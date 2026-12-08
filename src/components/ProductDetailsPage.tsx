@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
   Check,
   ChevronRight,
   Heart,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Star,
+  Store,
   Truck,
   Zap,
 } from 'lucide-react';
@@ -231,6 +233,34 @@ export const ProductDetailsPage: React.FC = () => {
 
           {/* Description */}
           <p className="text-sm text-slate-600 leading-relaxed">{product.description}</p>
+
+          {product.sellerName && (
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Store className="w-4 h-4 text-emerald-700 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 flex items-center gap-1 truncate">
+                    <span>Sold by {product.sellerName}</span>
+                    {product.sellerVerified !== false && (
+                      <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    )}
+                  </div>
+                  {product.sellerCity && (
+                    <div className="text-[11px] text-slate-600">
+                      Dispatched from verified local shop in {product.sellerCity}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('sell')}
+                className="text-xs font-semibold text-purple-700 hover:underline whitespace-nowrap shrink-0"
+              >
+                Sell Locally
+              </button>
+            </div>
+          )}
 
           {/* Quantity & Primary Purchase CTAs */}
           <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4">

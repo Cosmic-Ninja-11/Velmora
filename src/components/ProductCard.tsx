@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Heart, Scale, ShoppingBag, Star } from 'lucide-react';
+import { BadgeCheck, Eye, Heart, Scale, ShoppingBag, Star } from 'lucide-react';
 import { formatINR } from '../data/products';
 import { useStore } from '../context/StoreContext';
 import { Product } from '../types/marketplace';
@@ -129,6 +129,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             </span>
             <span className="text-slate-500 tabular-nums">{product.reviewCount} reviews</span>
           </div>
+
+          {product.sellerName && (
+            <div className="flex items-center gap-1 text-[11px] text-emerald-700 font-medium truncate">
+              <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                Local Seller: {product.sellerName}
+                {product.sellerCity ? ` · ${product.sellerCity}` : ''}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Price + Action Baseline */}

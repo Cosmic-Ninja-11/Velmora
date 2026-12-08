@@ -144,10 +144,19 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   type="button"
+                  onClick={() => navigateTo('track-order')}
+                  className="hover:text-white transition-colors"
+                >
+                  Track Your Order
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => navigateTo('account')}
                   className="hover:text-white transition-colors"
                 >
-                  Demo Profile &amp; Orders
+                  Verified Account &amp; Orders
                 </button>
               </li>
             </ul>
@@ -158,6 +167,15 @@ export const Footer: React.FC = () => {
               Demo Tools &amp; Offers
             </h3>
             <ul className="space-y-2 text-xs">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('sell')}
+                  className="hover:text-white transition-colors"
+                >
+                  Sell Locally on Velmora
+                </button>
+              </li>
               <li>
                 <button
                   type="button"
